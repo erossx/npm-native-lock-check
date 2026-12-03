@@ -24,10 +24,12 @@ https://github.com/erossx/npm-native-lock-check/releases
 
 cd '/Users/ieunhwan/Documents/깃허브 오픈소스/npm-native-lock-check'
 
-실행 파일을 직접 실행합니다.
+자동 업데이트가 등록된 Mac에서는 관리 설치본을 실행합니다.
 
-./npm-native-lock-check --version
-./npm-native-lock-check /경로/base-package-lock.json /경로/head-package-lock.json --target linux-x64-gnu
+./.managed/current/npm-native-lock-check --version
+./.managed/current/npm-native-lock-check /경로/base-package-lock.json /경로/head-package-lock.json --target linux-x64-gnu
+
+소스 저장소만 내려받았다면 같은 인수를 ./npm-native-lock-check에 전달합니다.
 
 자동화에서 JSON 결과가 필요하면 --json 옵션을 추가합니다. 결과 코드는 정상 비교에서 새 누락이 없으면 0, 새 누락이 있으면 1, 입력 또는 명령 사용이 잘못되었으면 2입니다.
 
@@ -56,7 +58,17 @@ win32-arm64-msvc
 
 설치 및 업데이트 방법
 
-공식 릴리스에서 npm-native-lock-check와 SHA256SUMS를 별도 임시 폴더에 내려받습니다. 해당 폴더에서 다음 명령으로 무결성을 확인합니다.
+이 Mac의 관리 설치는 기존 깃허브 오픈소스 자동 업데이트에서 확인합니다.
+설치 폴더에서 아래 명령으로 등록 상태를 확인하거나 직접 업데이트할 수 있습니다.
+
+cd "$(pwd -P)"
+python3 maintenance/update.py --status
+python3 maintenance/update.py
+
+검증된 직전 버전이 있으면 python3 maintenance/update.py --rollback으로 복구합니다.
+설치 버전과 경로, 체크섬은 프로젝트 최상위 installation.json에서 확인할 수 있습니다.
+
+다른 Mac이나 Linux에서 수동으로 설치하려면 공식 릴리스에서 npm-native-lock-check와 SHA256SUMS를 별도 임시 폴더에 내려받습니다. 해당 폴더에서 다음 명령으로 무결성을 확인합니다.
 
 shasum -a 256 -c SHA256SUMS
 
