@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Find platform-specific native bindings that disappeared from an npm lockfile."""
+
+import argparse
+import json
+from pathlib import Path, PurePosixPath
+import sys
+
+
+VERSION = "0.1.0"
+TARGETS = (
+    "linux-x64-gnu", "linux-x64-musl", "linux-arm64-gnu", "linux-arm64-musl",
+    "darwin-x64", "darwin-arm64", "win32-x64-msvc", "win32-arm64-msvc",
+)
+NATIVE_PREFIXES = {
+    "rollup": "@rollup/rollup-",
+    "esbuild": "@esbuild/",
+    "@swc/core": "@swc/core-",
+    "rolldown": "@rolldown/binding-",
+}
+
+
+def unique_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        result[key] = value
+    return result
+
+
+def read_packages(path):
+    try:
+        lock = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
+        if not isinstance(lock, dict) or lock.get("lockfileVersion") != 3:
+            raise ValueError("expected lockfileVersion 3")
+        packages = lock.get("packages")
+        if not isinstance(packages, dict) or "" not in packages:
+            raise ValueError("expected a packages object with a root entry")
+        for name, package in packages.items():
+            if not isinstance(package, dict):
+                raise ValueError(f"expected an object at packages[{name!r}]")
+        return packages
+    except (ValueError, OSError, RecursionError) as error:
+        raise ValueError(f"{str(path)!r}: {error}") from error
+
+
+def package_family(path, entry):
+    _, separator, package = ("/" + path).rpartition("/node_modules/")
+    if not separator or entry.get("link"):
+        return None
+    # Alias entries can record the installed package's real name here.
+    name = entry.get("name", package)
+    return name if isinstance(name, str) and name in NATIVE_PREFIXES else None
+
+
+def native_name(family, target):
+    suffix = target
+    if family == "esbuild":
+        # esbuild uses one artifact per OS and CPU, even on musl.
+        suffix = "-".join(target.split("-")[:2])
+    return NATIVE_PREFIXES[family] + suffix
+
+
+def declares_binding(entry, name, path):
+    optionals = entry.get("optionalDependencies", {})
+    if not isinstance(optionals, dict) or any(not isinstance(spec, str) for spec in optionals.values()):
+        raise ValueError(f"expected an optionalDependencies map of strings at packages[{path!r}]")
+    return name in optionals
+
+
+def visible_binding(packages, parent_path, binding):
+    location = PurePosixPath(parent_path)
+    # Look for a private copy first, then copies hoisted to ancestor scopes.
+    for scope in (location, *location.parents):
+        if scope.name != "node_modules":
+            path = (scope / "node_modules" / binding).as_posix()
+            if path in packages:
+                return path
+    return None
+
+
+def accepts_value(constraint, value):
+    if constraint is None:
+        return True
+    values = [constraint] if isinstance(constraint, str) else constraint
+    if not isinstance(values, list) or not all(isinstance(item, str) for item in values):
+        raise ValueError("platform constraints must be strings or arrays of strings")
+    if value is None:
+        return False
+    excluded = {item[1:] for item in values if item.startswith("!")}
+    included = {item for item in values if not item.startswith("!")}
+    return value not in excluded and (values == ["any"] or not included or value in included)
+
+
+def matches_target(entry, target):
+    platform, arch, *abi = target.split("-")
+    libc = {"gnu": "glibc", "musl": "musl"}.get(abi[0]) if abi else None
+    return (
+        accepts_value(entry.get("os"), platform)
+        and accepts_value(entry.get("cpu"), arch)
+        and accepts_value(entry.get("libc"), libc)
+    )
+
+
+def compare(base, head, target):
+    regressions = []
+    for parent_path, base_parent in sorted(base.items()):
+        head_parent = head.get(parent_path)
+        family = package_family(parent_path, base_parent)
+        if family is None or head_parent is None or package_family(parent_path, head_parent) != family:
+            continue
+        binding = native_name(family, target)
+        if not (declares_binding(base_parent, binding, parent_path)
+                and declares_binding(head_parent, binding, parent_path)):
+            continue
+        baseline_path = visible_binding(base, parent_path, binding)
+        if baseline_path is None or visible_binding(head, parent_path, binding) is not None:
+            continue
+        baseline_entry = base[baseline_path]
+        if baseline_entry.get("link") or not matches_target(baseline_entry, target):
+            continue
+        regressions.append({
+            "parent": family,
+            "parent_path": parent_path,
+            "dependency": binding,
+            "baseline_path": baseline_path,
+        })
+    return regressions
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("base", type=Path, metavar="BASE", help="baseline package-lock.json v3")
+    parser.add_argument("head", type=Path, metavar="HEAD", help="candidate package-lock.json v3")
+    parser.add_argument("--target", required=True, choices=TARGETS, help="platform to compare")
+    parser.add_argument("--json", action="store_true", help="write a machine-readable report")
+    parser.add_argument("--version", action="version", version=f"npm-native-lock-check {VERSION}")
+    args = parser.parse_args(argv)
+
+    try:
+        regressions = compare(read_packages(args.base), read_packages(args.head), args.target)
+    except ValueError as error:
+        print(f"npm-native-lock-check: {error}", file=sys.stderr)
+        return 2
+
+    if args.json:
+        print(json.dumps({"schema_version": 1, "target": args.target, "regressions": regressions}, indent=2))
+    elif regressions:
+        for row in regressions:
+            print(f"{args.target}: {row['dependency']} is newly missing")
+            print(f"  Still declared by {row['parent_path']!r}")
+            print(f"  Baseline entry {row['baseline_path']!r}")
+    else:
+        print(f"{args.target}: no newly missing native bindings")
+    return int(bool(regressions))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

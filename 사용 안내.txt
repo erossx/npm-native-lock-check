@@ -1,0 +1,76 @@
+npm-native-lock-check 사용 안내
+
+역할
+
+npm package-lock.json v3 파일 두 개를 비교하여 새로 누락된 플랫폼별 네이티브 선택 의존성을 찾습니다. Rollup, esbuild, SWC, Rolldown에서 지원하는 패키지 선언을 검사합니다. Python 3.9 이상이 필요하며 별도 Python 패키지는 설치하지 않습니다.
+
+사용을 추천하는 상황
+
+의존성 업데이트 PR에서 Linux 빌드용 네이티브 패키지가 사라졌는지 확인할 때 사용합니다. macOS에서 생성한 잠금 파일을 Linux 또는 Windows 배포 환경에서도 사용하는 프로젝트에 적합합니다. 실제 설치 및 실행 검증과 함께 사용하세요.
+
+설치 위치
+
+/Users/ieunhwan/Documents/깃허브 오픈소스/npm-native-lock-check
+
+공식 저장소
+https://github.com/erossx/npm-native-lock-check
+
+공식 배포 페이지
+https://github.com/erossx/npm-native-lock-check/releases
+
+시작 및 실행 방법
+
+터미널에서 다음 명령으로 설치 폴더로 이동합니다.
+
+cd '/Users/ieunhwan/Documents/깃허브 오픈소스/npm-native-lock-check'
+
+실행 파일을 직접 실행합니다.
+
+./npm-native-lock-check --version
+./npm-native-lock-check /경로/base-package-lock.json /경로/head-package-lock.json --target linux-x64-gnu
+
+자동화에서 JSON 결과가 필요하면 --json 옵션을 추가합니다. 결과 코드는 정상 비교에서 새 누락이 없으면 0, 새 누락이 있으면 1, 입력 또는 명령 사용이 잘못되었으면 2입니다.
+
+PR 비교 예시는 README.md에 있습니다. 로컬에 있는 기준 커밋과 PR 커밋의 파일을 git show로 임시 파일에 읽어 비교합니다. 비교 과정은 npm install, 의존성 실행, 레지스트리 접근, 입력 파일 수정을 수행하지 않습니다.
+
+주요 설정
+
+--target으로 실제 배포 대상을 반드시 지정합니다. 여러 플랫폼을 배포하면 대상마다 한 번씩 실행합니다.
+
+linux-x64-gnu
+linux-x64-musl
+linux-arm64-gnu
+linux-arm64-musl
+darwin-x64
+darwin-arm64
+win32-x64-msvc
+win32-arm64-msvc
+
+판정 범위
+
+두 파일에서 같은 설치 경로에 있는 지원 부모 패키지가 네이티브 선택 의존성을 계속 선언하고 있고, 기준 파일에서 접근 가능하던 대상 패키지가 새 파일에서 사라진 경우 보고합니다. 상위 node_modules 등 Node 방식의 탐색 범위에서 계속 접근 가능한 패키지를 고려합니다.
+
+기준 파일부터 없던 패키지, 삭제된 부모 패키지, 삭제된 선택 의존성 선언, 계속 접근 가능한 패키지는 새 누락으로 보고하지 않습니다. 부모 패키지의 설치 경로가 바뀐 경우에는 같은 경로 비교 대상에 해당하지 않습니다.
+
+잠금 파일 구조를 검사하므로 실행 파일 내용, 실제 설치 성공, 런타임 호환성을 보장하지 않습니다. 대상 플랫폼에서 필요한 빌드 및 실행 검증을 함께 진행하세요.
+
+설치 및 업데이트 방법
+
+공식 릴리스에서 npm-native-lock-check와 SHA256SUMS를 별도 임시 폴더에 내려받습니다. 해당 폴더에서 다음 명령으로 무결성을 확인합니다.
+
+shasum -a 256 -c SHA256SUMS
+
+검증한 실행 파일에 chmod +x npm-native-lock-check를 적용하고 --version 및 대표 비교 사례로 동작을 확인합니다. 최초 설치 시 프로젝트 폴더에 배치합니다. 업데이트 시 현재 정상 실행 파일을 직전 정상 버전으로 보관한 뒤 검증한 새 파일로 교체합니다. 새 버전 검증에 실패하면 현재 및 기존 직전 정상 버전을 유지합니다.
+
+현재 정상 버전과 직전 정상 버전 1개만 보관합니다. 더 오래된 직접 관리 실행 파일은 새 버전 검증이 완료된 뒤 정리합니다. 임시 다운로드와 중복 추출본은 작업 완료 후 정리하며 사용자 파일, 분석 데이터, Git 이력은 보존합니다.
+
+개발 검증
+
+프로젝트 폴더에서 다음 명령을 실행합니다.
+
+python3 -m unittest discover -s tests -v
+
+관련 사례
+
+https://github.com/NASA-AMMOS/astria_ui/issues/7
+https://github.com/ollama/ollama-js/issues/316
